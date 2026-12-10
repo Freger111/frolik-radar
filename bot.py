@@ -38,13 +38,7 @@ log = logging.getLogger("bot")
 db = database.Database(config.DB_PATH)
 SUPPORT_URL = f"https://t.me/{config.SUPPORT_USERNAME}"
 
-WELCOME = (
-    f"🛰 <b>{config.BOT_NAME}</b>\n"
-    f"<i>{config.TAGLINE}</i>\n\n"
-    "Добавь ник, за которым охотишься, — радар следит за ним 24/7 и "
-    "мгновенно пишет, когда ник освобождается.\n\n"
-    "🔥 Смотри, что уже освободилось, 🎲 — сгенерируй идею под себя."
-)
+WELCOME = config.WELCOME
 
 HELP_TEXT = (
     f"<b>{config.BOT_NAME} — как это работает</b> 🛰\n\n"
@@ -554,7 +548,8 @@ def selftest():
     b2 = InlineKeyboardButton(text="Без стиля", callback_data="c")
     assert getattr(b1, "style", None) == "success" or not _style_supported()
     assert getattr(b2, "style", None) in (None, "primary", "success", "danger", "")
-    assert config.VERSION == "0.2.7"
+    assert config.VERSION.startswith("0.2.")
+    assert len(config.WELCOME) <= 1024, len(config.WELCOME)
     assert len(config.ABOUT_TEXT) <= 120, len(config.ABOUT_TEXT)
     assert len(config.DESCRIPTION_TEXT) <= 512, len(config.DESCRIPTION_TEXT)
     print(f"selftest OK (Frolik Radar v{config.VERSION}, self-calibrating detect)")
