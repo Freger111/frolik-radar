@@ -14,25 +14,17 @@ import sys
 
 import aiohttp
 
-NAME = "Frolik Radar"
+import config
 
-ABOUT = "🛰 Охотник за никами: следит и мгновенно сообщает, когда ник освобождается. Лови!"
+NAME = config.BOT_NAME
+ABOUT = config.ABOUT_TEXT
+DESCRIPTION = config.DESCRIPTION_TEXT
 
-DESCRIPTION = """🛰 Frolik Radar — радар за никнеймами Telegram.
-Добавь ник — бот следит за ним 24/7 и мгновенно пришлёт алерт, когда он освободится, со ссылкой для захвата в один тап.
-
-🟢 Free: 3 слежки, проверка раз в 10 минут
-⭐ Premium: 20 слежек и проверка каждую минуту — 100 ⭐ за 30 дней
-🎁 +2 слежки за каждого друга
-🔥 Лента «Освободились» и 🎲 генератор ников
-
-🛟 Поддержка: @fr0Li"""
-
-AVATAR_FILE = os.getenv("AVATAR_FILE", "assets/avatar_512.png")
+AVATAR_FILE = config.AVATAR_FILE
 
 
 def load_token():
-    tok = os.getenv("BOT_TOKEN", "")
+    tok = config.BOT_TOKEN
     if tok:
         return tok
     if os.path.exists(".env"):

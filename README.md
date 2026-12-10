@@ -6,7 +6,7 @@
 с диплинком t.me/setusername?domain=ник для мгновенного захвата.
 Монетизация: Telegram Stars (free-лимиты / Premium).
 
-## Возможности (v0.2.3)
+## Возможности (v0.2.7)
 - 👁 Слежки: добавление, статусы 🟢🔴⚪️, удаление
 - 🔥 Лента «Освободились»: ники, за которыми следили пользователи и которые
   стали свободны за последние 48 ч, с кнопками мгновенного захвата
@@ -16,6 +16,7 @@
 - 🛟 Поддержка: @fr0Li (кнопка и команда /support)
 - 📊 /stats для админа: пользователи, премиумы, слежки, освобождения
 - 🤔 Fallback на любые непонятные сообщения (не зависают в воздухе) + /help
+- 🖼 Баннер в /start: приветствие уходит картинкой (assets/banner_1280.png) с подписью и меню
 - 🔍 /debug <ник> (админ): что радар видит на странице t.me — маркеры, og:title, вердикт; инструмент калибровки _classify()
 
 ## Бренд
@@ -62,22 +63,15 @@ WantedBy=multi-user.target
 ```
 
 ## Аватар и описание бота
-Вариант 1 — автоматом (Bot API 9.4):
-```bash
-python3 setup_profile.py
-```
-Скрипт ставит имя, краткое описание (about), полное описание и аватарку
-(`assets/avatar_512.png`) методами setMyName / setMyDescription /
-setMyShortDescription / setMyProfilePhoto. Тексты лежат константами в самом
-скрипте — правь их там, если захочешь переформулировать.
+Ставятся автоматически при старте бота (константы в `config.py`: ABOUT_TEXT,
+DESCRIPTION_TEXT, AVATAR_FILE; отключается env `SET_PROFILE=0`):
+setMyName / setMyDescription / setMyShortDescription / setMyProfilePhoto (API 9.4).
+Результат пишется в лог: `profile setMy...: ok=...`.
 
-Вариант 2 — руками в @BotFather:
-- `/setname` → Frolik Radar
-- `/setabouttext` → текст из константы ABOUT в setup_profile.py
-- `/setdescription` → текст из константы DESCRIPTION
-- `/setuserpic` → assets/avatar_512.png
+Ручной вариант — `python3 setup_profile.py` или @BotFather: /setname, /setabouttext,
+/setdescription, /setuserpic.
 
-## Калибровка детекта
+## Калибровка детекта## Калибровка детекта
 Детект самокалибрующийся: при первом проверочном цикле бот один раз запрашивает
 заведомо свободный случайный ник и запоминает его страницу как эталон. Проверяемый
 ник сравнивается с эталоном по вектору маркеров разметки: совпало — свободен,

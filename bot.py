@@ -1,5 +1,7 @@
 import asyncio
+import json
 import logging
+import os
 import random
 import time
 
@@ -11,6 +13,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import (
     CallbackQuery,
+    FSInputFile,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     LabeledPrice,
@@ -169,6 +172,17 @@ async def cmd_start(message: Message, command: CommandObject | None = None):
             referrer = int(raw[3:])
             if referrer != message.from_user.id:
                 db.set_referrer(message.from_user.id, referrer)
+    banner = "assets/banner_1280.png"
+    if os.path.exists(banner):
+        try:
+            await message.answer_photo(
+                FSInputFile(banner),
+                caption=WELCOME,
+                reply_markup=main_kb(),
+            )
+            return
+        except Exception:
+            log.exception("banner send failed, fallback to text")
     await message.answer(WELCOME, reply_markup=main_kb())
 
 
@@ -528,7 +542,9 @@ def selftest():
     b2 = InlineKeyboardButton(text="Без стиля", callback_data="c")
     assert getattr(b1, "style", None) == "success" or not _style_supported()
     assert getattr(b2, "style", None) in (None, "primary", "success", "danger", "")
-    assert config.VERSION == "0.2.6"
+    assert config.VERSION == "0.2.7"
+    assert len(config.ABOUT_TEXT) <= 120, len(config.ABOUT_TEXT)
+    assert len(config.DESCRIPTION_TEXT) <= 512, len(config.DESCRIPTION_TEXT)
     print(f"selftest OK (Frolik Radar v{config.VERSION}, self-calibrating detect)")
 
 
@@ -575,9 +591,37 @@ def main():
     dp.message(Add.waiting_username)(on_username)
     dp.message(fallback)
 
+    async def apply_profile():
+        if not config.AUTO_SETUP_PROFILE:
+            return
+        base = f"https://api.telegram.org/bot{config.BOT_TOKEN}"
+        try:
+            async with aiohttp.ClientSession() as session:
+                for method, params in [
+                    ("setMyName", {"name": config.BOT_NAME}),
+                    ("setMyDescription", {"description": config.DESCRIPTION_TEXT}),
+                    ("setMyShortDescription", {"short_description": config.ABOUT_TEXT}),
+                ]:
+                    async with session.post(f"{base}/{method}", json=params) as resp:
+                        r = await resp.json()
+                        log.info("profile %s: ok=%s %s", method, r.get("ok"), r.get("description") or "")
+                if os.path.exists(config.AVATAR_FILE):
+                    form = aiohttp.FormData()
+                    form.add_field("photo", open(config.AVATAR_FILE, "rb"),
+                                   filename="avatar.png", content_type="image/png")
+                    async with session.post(f"{base}/setMyProfilePhoto", data=form) as resp:
+                        r = await resp.json()
+                        log.info("profile setMyProfilePhoto: ok=%s %s",
+                                 r.get("ok"), r.get("description") or "")
+                else:
+                    log.warning("avatar file missing: %s", config.AVATAR_FILE)
+        except Exception:
+            log.exception("apply_profile failed")
+
     async def on_startup():
         asyncio.create_task(watcher.watcher_loop(bot, db))
         log.info("watcher started")
+        await apply_profile()
         if config.ADMIN_ID:
             try:
                 await bot.send_message(config.ADMIN_ID, f"🛰 {config.BOT_NAME} v{config.VERSION} запущен ✅")
