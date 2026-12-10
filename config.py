@@ -7,11 +7,14 @@ ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 # --- Бренд ---
 BOT_NAME = "Frolik Radar"
 TAGLINE = "Лови ник, как только он освободится"
+SUPPORT_USERNAME = "fr0Li"   # поддержка
 
 # --- Продукт ---
-FREE_WATCHES = 3          # слежек бесплатно
-PREMIUM_WATCHES = 20      # слежек на премиуме
-PREMIUM_PRICE_STARS = 100 # цена подписки в Stars
+FREE_WATCHES = 3          # слежек бесплатно (базово)
+REF_BONUS_PER_FRIEND = 2  # +2 слежки за каждого приглашённого
+REF_BONUS_CAP = 10        # максимальный бонус от рефералки
+PREMIUM_WATCHES = 20
+PREMIUM_PRICE_STARS = 100
 PREMIUM_DAYS = 30
 
 # --- Проверки ---

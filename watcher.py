@@ -38,6 +38,7 @@ async def watcher_loop(bot, db):
                         prev = w["status"]
                         db.set_watch_state(w["id"], status)
                         if status == "free" and prev == "taken":
+                            db.add_event(w["username"])
                             await _notify(bot, w["user_id"], w["username"])
                         await asyncio.sleep(config.POLITE_DELAY)
         except Exception:

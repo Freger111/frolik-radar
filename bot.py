@@ -1,10 +1,11 @@
 import asyncio
 import logging
+import random
 import time
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
-from aiogram.filters import Command, CommandStart
+from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -31,35 +32,64 @@ logging.basicConfig(
 log = logging.getLogger("bot")
 
 db = database.Database(config.DB_PATH)
+SUPPORT_URL = f"https://t.me/{config.SUPPORT_USERNAME}"
 
 WELCOME = (
     f"🛰 <b>{config.BOT_NAME}</b>\n"
-    f"{config.TAGLINE}\n\n"
+    f"<i>{config.TAGLINE}</i>\n\n"
     "Добавь ник, за которым охотишься, — радар следит за ним 24/7 и "
-    "мгновенно пишет, когда ник освобождается."
+    "мгновенно пишет, когда ник освобождается.\n\n"
+    "🔥 Смотри, что уже освободилось, 🎲 — сгенерируй идею под себя."
 )
 
 HELP_TEXT = (
-    f"<b>{config.BOT_NAME} — как это работает</b>\n\n"
-    "1. Добавляешь ник (или несколько)\n"
-    "2. Радар проверяет его по расписанию\n"
-    "3. Как только ник освобождается — мгновенный алерт с ссылкой "
+    f"<b>{config.BOT_NAME} — как это работает</b> 🛰\n\n"
+    "1️⃣ Добавляешь ник (или несколько)\n"
+    "2️⃣ Радар проверяет его по расписанию\n"
+    "3️⃣ Как только ник освобождается — мгновенный алерт с ссылкой "
     "t.me/setusername?domain=ник\n\n"
-    f"• Free: до {config.FREE_WATCHES} слежек, проверка каждые ~{config.FREE_INTERVAL // 60} мин\n"
-    f"• Premium ({config.PREMIUM_PRICE_STARS} ⭐ / {config.PREMIUM_DAYS} дн): до {config.PREMIUM_WATCHES} слежек, "
-    f"проверка каждые ~{config.PREMIUM_INTERVAL // 60} мин, кнопка «Проверить сейчас»\n\n"
+    f"🟢 <b>Free</b> — до {config.FREE_WATCHES} слежек"
+    f" (+{config.REF_BONUS_PER_FRIEND} за каждого друга), проверка раз в "
+    f"~{config.FREE_INTERVAL // 60} мин\n"
+    f"⭐ <b>Premium</b> — {config.PREMIUM_PRICE_STARS} ⭐ / {config.PREMIUM_DAYS} дн: до "
+    f"{config.PREMIUM_WATCHES} слежек, проверка каждые ~{config.PREMIUM_INTERVAL // 60} мин, "
+    "кнопка «Проверить сейчас»\n\n"
+    "🔥 В разделе «Освободились» — ники, за которыми следил кто-то из "
+    "пользователей и которые только что стали свободны.\n"
+    f"🛟 Поддержка: @{config.SUPPORT_USERNAME}\n\n"
     "⚠️ Захват ника всегда твой: жми ссылку из алерта и устанавливай ник — "
     "счёт идёт на секунды."
+)
+
+PREMIUM_TEXT = (
+    "⭐ <b>Frolik Radar Premium</b>\n\n"
+    f"💎 До {config.PREMIUM_WATCHES} слежек одновременно\n"
+    f"⚡️ Проверка каждые ~{config.PREMIUM_INTERVAL // 60} мин\n"
+    "🔄 Кнопка «Проверить сейчас» на любой слежке\n"
+    "🚀 Приоритет в очереди проверок\n\n"
+    f"Цена: {config.PREMIUM_PRICE_STARS} ⭐ за {config.PREMIUM_DAYS} дней."
 )
 
 
 # ---------- клавиатуры ----------
 def main_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="👁 Мои слежки", callback_data="list")],
-        [InlineKeyboardButton(text="➕ Добавить ник", callback_data="add")],
-        [InlineKeyboardButton(text="⭐ Premium", callback_data="subscribe")],
-        [InlineKeyboardButton(text="ℹ️ Как это работает", callback_data="how")],
+        [
+            InlineKeyboardButton(text="👁 Слежки", callback_data="list"),
+            InlineKeyboardButton(text="➕ Добавить ник", callback_data="add"),
+        ],
+        [
+            InlineKeyboardButton(text="🔥 Освободились", callback_data="recent"),
+            InlineKeyboardButton(text="🎲 Генератор", callback_data="gen"),
+        ],
+        [
+            InlineKeyboardButton(text="⭐ Premium", callback_data="prem"),
+            InlineKeyboardButton(text="🎁 Пригласить", callback_data="invite"),
+        ],
+        [
+            InlineKeyboardButton(text="🛟 Поддержка", url=SUPPORT_URL),
+            InlineKeyboardButton(text="ℹ️ Как работает", callback_data="how"),
+        ],
     ])
 
 
@@ -67,6 +97,7 @@ def watch_kb(username: str, is_premium: bool) -> InlineKeyboardMarkup:
     rows = []
     if is_premium:
         rows.append([InlineKeyboardButton(text="🔄 Проверить сейчас", callback_data=f"check:{username}")])
+    rows.append([InlineKeyboardButton(text=f"🟢 Забрать @{username}", url=f"https://t.me/setusername?domain={username}")])
     rows.append([InlineKeyboardButton(text="🗑 Удалить", callback_data=f"del:{username}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -79,10 +110,43 @@ class Add(StatesGroup):
     waiting_username = State()
 
 
+# ---------- утилиты ----------
+def watch_limit(user_id: int) -> int:
+    if db.is_premium(user_id):
+        return config.PREMIUM_WATCHES + config.REF_BONUS_PER_FRIEND * min(
+            db.count_refs(user_id), config.REF_BONUS_CAP)
+    return config.FREE_WATCHES + config.REF_BONUS_PER_FRIEND * min(
+        db.count_refs(user_id), config.REF_BONUS_CAP)
+
+
+GEN_PRE = ["boss", "neo", "dark", "ghost", "cyber", "fast", "lucky", "star",
+           "prime", "hyper", "pixel", "moon", "sly", "echo", "vex"]
+GEN_SUF = ["hunter", "wave", "core", "x", "ox", "flow", "nova", "byte",
+           "storm", "zone", "prime", "q", "fox", "kit", "ray"]
+
+
+def gen_names(n: int = 3):
+    out = set()
+    while len(out) < n:
+        name = random.choice(GEN_PRE) + random.choice(GEN_SUF)
+        if random.random() < 0.4:
+            name += str(random.randint(2, 99))
+        if checker.valid_username(name):
+            out.add(name)
+    return sorted(out)[:n]
+
+
 # ---------- хендлеры ----------
-async def cmd_start(message: Message):
-    db.ensure_user(message.from_user.id, message.from_user.username)
-    await message.answer(WELCOME)
+async def cmd_start(message: Message, command: CommandObject | None = None):
+    is_new = db.ensure_user(message.from_user.id, message.from_user.username)
+    # рефералка: только для новых пользователей
+    if is_new and command and command.args:
+        raw = command.args.strip()
+        if raw.startswith("ref") and raw[3:].isdigit():
+            referrer = int(raw[3:])
+            if referrer != message.from_user.id:
+                db.set_referrer(message.from_user.id, referrer)
+    await message.answer(WELCOME, reply_markup=main_kb())
 
 
 async def cb_how(cb: CallbackQuery):
@@ -90,10 +154,65 @@ async def cb_how(cb: CallbackQuery):
     await cb.answer()
 
 
+async def cb_support(cb: CallbackQuery):
+    await cb.message.answer(
+        f"🛟 <b>Поддержка Frolik Radar</b>\n\n"
+        f"Пиши напрямую: @{config.SUPPORT_USERNAME}\n"
+        "Вопросы по оплате, баги, идеи — отвечаем быстро.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=f"💬 Написать @{config.SUPPORT_USERNAME}", url=SUPPORT_URL)],
+        ]),
+    )
+    await cb.answer()
+
+
+async def cb_premium(cb: CallbackQuery):
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=f"⭐ Оформить за {config.PREMIUM_PRICE_STARS} ⭐", callback_data="subscribe")],
+        [InlineKeyboardButton(text="🛟 Вопрос по оплате", url=SUPPORT_URL)],
+    ])
+    await cb.message.answer(PREMIUM_TEXT, reply_markup=kb)
+    await cb.answer()
+
+
+async def cb_subscribe(cb: CallbackQuery):
+    if db.is_premium(cb.from_user.id):
+        await cb.message.answer("Premium уже активен ⭐")
+        await cb.answer()
+        return
+    await cb.message.answer_invoice(
+        title=f"Frolik Radar Premium · {config.PREMIUM_DAYS} дней",
+        description=(
+            f"До {config.PREMIUM_WATCHES} слежек, проверка каждые "
+            f"{config.PREMIUM_INTERVAL // 60} мин, кнопка «Проверить сейчас»"
+        ),
+        payload="premium30",
+        currency="XTR",
+        prices=[LabeledPrice(label="Premium", amount=config.PREMIUM_PRICE_STARS)],
+    )
+    await cb.answer()
+
+
+async def pre_checkout(pre: PreCheckoutQuery):
+    await pre.answer(ok=True)
+
+
+async def on_paid(message: Message):
+    until = db.set_premium(message.from_user.id, config.PREMIUM_DAYS)
+    await message.answer(
+        "⭐ Premium активирован! Спасибо за поддержку. 🛰\n"
+        f"Действует до {time.strftime('%d.%m.%Y', time.localtime(until))}."
+    )
+
+
+# ---------- слежки ----------
 async def cb_add(cb: CallbackQuery, state: FSMContext):
-    limit = config.PREMIUM_WATCHES if db.is_premium(cb.from_user.id) else config.FREE_WATCHES
+    limit = watch_limit(cb.from_user.id)
     if db.count_watches(cb.from_user.id) >= limit:
-        await cb.message.answer(f"Лимит слежек: {limit}. Расширить — ⭐ Premium.")
+        await cb.message.answer(
+            f"🚧 Лимит слежек: {limit}.\n"
+            "⭐ Premium — больше слежек и быстрее проверки.\n"
+            f"🎁 Или пригласи друга: +{config.REF_BONUS_PER_FRIEND} слежки за каждого.")
         await cb.answer()
         return
     await state.set_state(Add.waiting_username)
@@ -113,7 +232,8 @@ async def on_username(message: Message, state: FSMContext):
         await message.answer("Радар уже следит за этим ником 👀")
     else:
         await message.answer(
-            f"✅ Радар взял @{name} на прицел. Как только ник освободится — сразу напишу.")
+            f"🎯 Радар взял <code>@{name}</code> на прицел. "
+            "Как только ник освободится — сразу напишу.")
     await state.clear()
 
 
@@ -147,7 +267,8 @@ async def cb_info(cb: CallbackQuery):
         return
     ts = time.strftime("%d.%m %H:%M", time.localtime(w["last_checked"])) if w["last_checked"] else "—"
     await cb.message.answer(
-        f"@{w['username']}\nСтатус: {STATUS_EMOJI.get(w['status'], '⚪️')} {w['status']}\n"
+        f"@{w['username']}\n"
+        f"Статус: {STATUS_EMOJI.get(w['status'], '⚪️')} {w['status']}\n"
         f"Последняя проверка: {ts}",
         reply_markup=watch_kb(w["username"], db.is_premium(cb.from_user.id)),
     )
@@ -163,7 +284,7 @@ async def cb_del(cb: CallbackQuery):
 
 async def cb_check(cb: CallbackQuery):
     if not db.is_premium(cb.from_user.id):
-        await cb.answer("Мгновенная проверка — на Premium", show_alert=True)
+        await cb.answer("Мгновенная проверка — на Premium ⭐", show_alert=True)
         return
     name = cb.data.split(":", 1)[1]
     w = db.get_watch(cb.from_user.id, name)
@@ -175,49 +296,119 @@ async def cb_check(cb: CallbackQuery):
         status = await watcher.instant_check(session, db, w)
     emoji = STATUS_EMOJI.get(status, "⚪️")
     text = "Свободен" if status == "free" else ("Занят" if status == "taken" else "Не удалось проверить")
-    if status == "free":
-        text += f"\nХватай: t.me/setusername?domain={w['username']}"
-    await cb.message.answer(f"{emoji} @{w['username']}: {text}", disable_web_page_preview=True)
+    await cb.message.answer(f"{emoji} @{w['username']}: {text}",
+                            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                                [InlineKeyboardButton(text="🟢 Забрать", url=f"https://t.me/setusername?domain={w['username']}")],
+                            ]) if status == "free" else None,
+                            disable_web_page_preview=True)
     await cb.answer()
 
 
-# ---------- Stars ----------
-async def cb_subscribe(cb: CallbackQuery):
-    if db.is_premium(cb.from_user.id):
-        await cb.message.answer("Premium уже активен ⭐")
+# ---------- лента освобождений ----------
+async def cb_recent(cb: CallbackQuery):
+    events = db.recent_events(hours=48, limit=8)
+    if not events:
+        await cb.message.answer(
+            "🔥 Пока никто не поймал освобождение.\n"
+            "Добавь слежку — твой ник может быть следующим!",
+            reply_markup=main_kb())
         await cb.answer()
         return
-    await cb.message.answer_invoice(
-        title=f"Frolik Radar Premium · {config.PREMIUM_DAYS} дней",
-        description=(
-            f"До {config.PREMIUM_WATCHES} слежек, проверка каждые "
-            f"{config.PREMIUM_INTERVAL // 60} мин, кнопка «Проверить сейчас»"
-        ),
-        payload="premium30",
-        currency="XTR",
-        prices=[LabeledPrice(label="Premium", amount=config.PREMIUM_PRICE_STARS)],
-    )
+    lines = ["<b>🔥 Освободились недавно</b>\n"]
+    for e in events:
+        ts = time.strftime("%d.%m %H:%M", time.localtime(e["freed_at"]))
+        lines.append(f"🟢 @{e['username']} — {ts}")
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=f"🟢 Забрать @{e['username']}",
+                              url=f"https://t.me/setusername?domain={e['username']}")]
+        for e in events
+    ] + [[InlineKeyboardButton(text="👁 Следить за своим", callback_data="list")]])
+    await cb.message.answer("\n".join(lines), reply_markup=kb, disable_web_page_preview=True)
     await cb.answer()
 
 
-async def pre_checkout(pre: PreCheckoutQuery):
-    await pre.answer(ok=True)
+# ---------- генератор ----------
+async def cb_gen(cb: CallbackQuery):
+    names = gen_names(3)
+    await cb.message.answer(
+        "🎲 <b>Идеи ников</b>\n\n" + "\n".join(f"• @{n}" for n in names),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=f"🔎 Проверить @{n}", callback_data=f"chk:{n}")]
+            for n in names
+        ] + [[InlineKeyboardButton(text="🎲 Ещё варианты", callback_data="gen")]],
+    ))
+    await cb.answer()
 
 
-async def on_paid(message: Message):
-    until = db.set_premium(message.from_user.id, config.PREMIUM_DAYS)
+async def cb_checkgen(cb: CallbackQuery):
+    name = cb.data.split(":", 1)[1]
+    import aiohttp
+    async with aiohttp.ClientSession() as session:
+        status = await checker.check_username(session, name)
+    if status == "free":
+        await cb.message.answer(
+            f"🟢 <code>@{name}</code> свободен!",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🟢 Забрать сейчас", url=f"https://t.me/setusername?domain={name}")],
+                [InlineKeyboardButton(text="👁 Поставить на слежку", callback_data=f"track:{name}")],
+            ]),
+            disable_web_page_preview=True)
+    elif status == "taken":
+        await cb.message.answer(f"🔴 @{name} уже занят. Попробуй 🎲 ещё раз.")
+    else:
+        await cb.message.answer(f"⚪️ @{name}: не удалось проверить, попробуй позже.")
+    await cb.answer()
+
+
+async def cb_track(cb: CallbackQuery):
+    name = cb.data.split(":", 1)[1]
+    limit = watch_limit(cb.from_user.id)
+    if db.count_watches(cb.from_user.id) >= limit:
+        await cb.message.answer(f"🚧 Лимит слежек: {limit}. ⭐ Premium или 🎁 пригласи друга.")
+        await cb.answer()
+        return
+    if not db.add_watch(cb.from_user.id, name):
+        await cb.message.answer("Радар уже следит за этим ником 👀")
+        return
+    await cb.message.answer(f"🎯 Радар взял <code>@{name}</code> на прицел.")
+    await cb.answer()
+
+
+# ---------- рефералка ----------
+async def cb_invite(cb: CallbackQuery):
+    me = await cb.bot.me()
+    link = f"https://t.me/{me.username}?start=ref{cb.from_user.id}"
+    refs = db.count_refs(cb.from_user.id)
+    bonus = config.REF_BONUS_PER_FRIEND * min(refs, config.REF_BONUS_CAP)
+    await cb.message.answer(
+        f"🎁 <b>Приглашай друзей</b>\n\n"
+        f"За каждого нового пользователя: <b>+{config.REF_BONUS_PER_FRIEND} слежки</b>.\n"
+        f"Твоя ссылка (ткни, чтобы скопировать):\n<code>{link}</code>\n\n"
+        f"👥 Приглашено: {refs} → бонусные слежки: +{bonus}",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🔗 Поделиться ссылкой",
+                                  url=f"https://t.me/share/url?url={link}&text=Лови освобождающиеся ники с Frolik Radar!")],
+        ]),
+        disable_web_page_preview=True)
+    await cb.answer()
+
+
+async def cmd_support(message: Message):
     await message.answer(
-        "⭐ Premium активирован! Спасибо за поддержку.\n"
-        f"Действует до {time.strftime('%d.%m.%Y', time.localtime(until))}."
-    )
+        f"🛟 Поддержка: @{config.SUPPORT_USERNAME}",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="💬 Написать", url=SUPPORT_URL)],
+        ]))
 
 
 async def cmd_stats(message: Message):
     if message.from_user.id != config.ADMIN_ID:
         return
-    users, premium, watches = db.stats()
+    users, premium, watches, freed = db.stats()
     await message.answer(
-        f"📊 Frolik Radar\nПользователей: {users}\nPremium: {premium}\nСлежек всего: {watches}")
+        f"📊 Frolik Radar\n"
+        f"👥 Пользователей: {users}\n⭐ Premium: {premium}\n"
+        f"👁 Слежек: {watches}\n🔥 Освобождений поймано: {freed}")
 
 
 # ---------- самотест ----------
@@ -239,8 +430,31 @@ def selftest():
     assert d.is_premium(1) is True
     due = d.due_watches(10)
     assert len(due) == 1 and due[0]["username"] == "foobar"
-    assert config.BOT_NAME == "Frolik Radar"
-    print("selftest OK (Frolik Radar)")
+    # лента
+    d.add_event("free_nick")
+    assert len(d.recent_events(48)) == 1
+    # рефералка
+    assert d.ensure_user(2) is True
+    assert d.set_referrer(2, 1) is True
+    assert d.set_referrer(2, 99) is False  # не перезаписывать
+    assert d.count_refs(1) == 1
+    # генератор
+    names = bot_gen_names()
+    assert len(names) == 3 and all(checker.valid_username(n) for n in names)
+    assert config.SUPPORT_USERNAME == "fr0Li"
+    print("selftest OK (Frolik Radar v0.2)")
+
+
+def bot_gen_names():
+    import random as _r
+    out = set()
+    while len(out) < 3:
+        name = _r.choice(GEN_PRE) + _r.choice(GEN_SUF)
+        if _r.random() < 0.4:
+            name += str(_r.randint(2, 99))
+        if checker.valid_username(name):
+            out.add(name)
+    return sorted(out)[:3]
 
 
 def main():
@@ -252,13 +466,21 @@ def main():
     dp.message(CommandStart())(cmd_start)
     dp.message(Command("cancel"))(cmd_cancel)
     dp.message(Command("stats"))(cmd_stats)
+    dp.message(Command("support"))(cmd_support)
     dp.callback_query(F.data == "how")(cb_how)
+    dp.callback_query(F.data == "support")(cb_support)
+    dp.callback_query(F.data == "prem")(cb_premium)
+    dp.callback_query(F.data == "subscribe")(cb_subscribe)
     dp.callback_query(F.data == "add")(cb_add)
     dp.callback_query(F.data == "list")(cb_list)
+    dp.callback_query(F.data == "recent")(cb_recent)
+    dp.callback_query(F.data == "gen")(cb_gen)
+    dp.callback_query(F.data.startswith("chk:"))(cb_checkgen)
+    dp.callback_query(F.data.startswith("track:"))(cb_track)
     dp.callback_query(F.data.startswith("info:"))(cb_info)
     dp.callback_query(F.data.startswith("del:"))(cb_del)
     dp.callback_query(F.data.startswith("check:"))(cb_check)
-    dp.callback_query(F.data == "subscribe")(cb_subscribe)
+    dp.callback_query(F.data == "invite")(cb_invite)
     dp.pre_checkout_query()(pre_checkout)
     dp.message(F.successful_payment)(on_paid)
     dp.message(Add.waiting_username)(on_username)
@@ -268,7 +490,7 @@ def main():
         log.info("watcher started")
         if config.ADMIN_ID:
             try:
-                await bot.send_message(config.ADMIN_ID, f"🛰 {config.BOT_NAME} запущен ✅")
+                await bot.send_message(config.ADMIN_ID, f"🛰 {config.BOT_NAME} v0.2 запущен ✅")
             except Exception:
                 pass
 

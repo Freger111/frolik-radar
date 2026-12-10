@@ -14,6 +14,7 @@ class Database:
                 user_id        INTEGER PRIMARY KEY,
                 username       TEXT,
                 premium_until  INTEGER DEFAULT 0,
+                referrer_id    INTEGER,
                 joined_at      INTEGER
             );
             CREATE TABLE IF NOT EXISTS watches (
@@ -26,18 +27,50 @@ class Database:
                 UNIQUE(user_id, username)
             );
             CREATE INDEX IF NOT EXISTS idx_watches_due ON watches(last_checked);
+            CREATE TABLE IF NOT EXISTS events (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                username   TEXT NOT NULL,
+                freed_at   INTEGER NOT NULL
+            );
             """
         )
-        self.conn.commit()
+        # миграция старых баз: колонка referrer_id
+        cols = [r["name"] for r in self.conn.execute("PRAGMA table_info(users)")]
+        if "referrer_id" not in cols:
+            try:
+                self.conn.execute("ALTER TABLE users ADD COLUMN referrer_id INTEGER")
+                self.conn.commit()
+            except sqlite3.OperationalError:
+                pass
 
-    def ensure_user(self, user_id: int, username: str | None = None):
-        self.conn.execute(
+    # ---------- users ----------
+    def ensure_user(self, user_id: int, username: str | None = None) -> bool:
+        """True — новый пользователь."""
+        cur = self.conn.execute(
             "INSERT OR IGNORE INTO users(user_id, username, joined_at) VALUES(?,?,?)",
             (user_id, username, int(time.time())),
         )
         if username:
             self.conn.execute("UPDATE users SET username=? WHERE user_id=?", (username, user_id))
         self.conn.commit()
+        return cur.rowcount > 0
+
+    def set_referrer(self, user_id: int, referrer_id: int) -> bool:
+        """Ставит реферера только если он ещё не задан."""
+        self.conn.execute(
+            "UPDATE users SET referrer_id=? WHERE user_id=? AND referrer_id IS NULL",
+            (referrer_id, user_id),
+        )
+        self.conn.commit()
+        row = self.conn.execute(
+            "SELECT referrer_id FROM users WHERE user_id=?", (user_id,)
+        ).fetchone()
+        return bool(row and row["referrer_id"] == referrer_id)
+
+    def count_refs(self, user_id: int) -> int:
+        return self.conn.execute(
+            "SELECT COUNT(*) c FROM users WHERE referrer_id=?", (user_id,)
+        ).fetchone()["c"]
 
     def is_premium(self, user_id: int) -> bool:
         row = self.conn.execute(
@@ -59,6 +92,7 @@ class Database:
         self.conn.commit()
         return until
 
+    # ---------- watches ----------
     def add_watch(self, user_id: int, username: str) -> bool:
         try:
             self.conn.execute(
@@ -114,6 +148,20 @@ class Database:
             (now, config.PREMIUM_INTERVAL, config.FREE_INTERVAL, now, now, limit),
         ).fetchall()
 
+    # ---------- events (лента освобождений) ----------
+    def add_event(self, username: str):
+        self.conn.execute(
+            "INSERT INTO events(username, freed_at) VALUES(?,?)",
+            (username, int(time.time())),
+        )
+        self.conn.commit()
+
+    def recent_events(self, hours: int = 48, limit: int = 10):
+        return self.conn.execute(
+            "SELECT * FROM events WHERE freed_at > ? ORDER BY freed_at DESC LIMIT ?",
+            (int(time.time()) - hours * 3600, limit),
+        ).fetchall()
+
     def stats(self):
         c = self.conn
         users = c.execute("SELECT COUNT(*) c FROM users").fetchone()["c"]
@@ -121,4 +169,5 @@ class Database:
             "SELECT COUNT(*) c FROM users WHERE premium_until > ?", (time.time(),)
         ).fetchone()["c"]
         watches = c.execute("SELECT COUNT(*) c FROM watches").fetchone()["c"]
-        return users, premium, watches
+        freed = c.execute("SELECT COUNT(*) c FROM events").fetchone()["c"]
+        return users, premium, watches, freed
