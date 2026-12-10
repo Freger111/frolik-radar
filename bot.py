@@ -38,6 +38,8 @@ log = logging.getLogger("bot")
 db = database.Database(config.DB_PATH)
 SUPPORT_URL = f"https://t.me/{config.SUPPORT_USERNAME}"
 
+CLAIM_HOWTO = "Забрать ник: копируй кнопкой ниже → Настройки → Изменить профиль → Username → вставь."
+
 WELCOME = config.WELCOME
 
 HELP_TEXT = (
@@ -550,6 +552,7 @@ def selftest():
     assert getattr(b2, "style", None) in (None, "primary", "success", "danger", "")
     assert config.VERSION.startswith("0.2.")
     assert len(config.WELCOME) <= 1024, len(config.WELCOME)
+    assert CLAIM_HOWTO and "Username" in CLAIM_HOWTO
     assert len(config.ABOUT_TEXT) <= 120, len(config.ABOUT_TEXT)
     assert len(config.DESCRIPTION_TEXT) <= 512, len(config.DESCRIPTION_TEXT)
     print(f"selftest OK (Frolik Radar v{config.VERSION}, self-calibrating detect)")
