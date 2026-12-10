@@ -75,20 +75,20 @@ PREMIUM_TEXT = (
 def main_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [
-            InlineKeyboardButton(text="👁 Слежки", callback_data="list"),
-            InlineKeyboardButton(text="➕ Добавить ник", callback_data="add"),
+            btn("👁 Слежки", "primary", callback_data="list"),
+            btn("➕ Добавить ник", "success", callback_data="add"),
         ],
         [
-            InlineKeyboardButton(text="🔥 Освободились", callback_data="recent"),
-            InlineKeyboardButton(text="🎲 Генератор", callback_data="gen"),
+            btn("🔥 Освободились", "primary", callback_data="recent"),
+            btn("🎲 Генератор", "primary", callback_data="gen"),
         ],
         [
-            InlineKeyboardButton(text="⭐ Premium", callback_data="prem"),
-            InlineKeyboardButton(text="🎁 Пригласить", callback_data="invite"),
+            btn("⭐ Premium", "success", callback_data="prem"),
+            btn("🎁 Пригласить", "primary", callback_data="invite"),
         ],
         [
-            InlineKeyboardButton(text="🛟 Поддержка", url=SUPPORT_URL),
-            InlineKeyboardButton(text="ℹ️ Как работает", callback_data="how"),
+            btn("🛟 Поддержка", url=SUPPORT_URL),
+            btn("ℹ️ Как работает", callback_data="how"),
         ],
     ])
 
@@ -96,10 +96,33 @@ def main_kb() -> InlineKeyboardMarkup:
 def watch_kb(username: str, is_premium: bool) -> InlineKeyboardMarkup:
     rows = []
     if is_premium:
-        rows.append([InlineKeyboardButton(text="🔄 Проверить сейчас", callback_data=f"check:{username}")])
-    rows.append([InlineKeyboardButton(text=f"🟢 Забрать @{username}", url=f"https://t.me/setusername?domain={username}")])
-    rows.append([InlineKeyboardButton(text="🗑 Удалить", callback_data=f"del:{username}")])
+        rows.append([btn("🔄 Проверить сейчас", "primary", callback_data=f"check:{username}")])
+    rows.append([btn(f"🟢 Забрать @{username}", "success", url=f"https://t.me/setusername?domain={username}")])
+    rows.append([btn("🗑 Удалить", "danger", callback_data=f"del:{username}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+
+# ---------- кнопки со стилями (Bot API 9.4: primary/success/danger) ----------
+_STYLE_OK = None
+
+
+def _style_supported() -> bool:
+    global _STYLE_OK
+    if _STYLE_OK is None:
+        try:
+            InlineKeyboardButton(text="t", callback_data="c", style="primary")
+            _STYLE_OK = True
+        except Exception:
+            _STYLE_OK = False
+    return _STYLE_OK
+
+
+def btn(text: str, style: str | None = None, **kw) -> InlineKeyboardButton:
+    """Кнопка с опциональным цветом; на старых версиях aiogram стиль тихо отбрасывается."""
+    if style and _style_supported():
+        kw["style"] = style
+    return InlineKeyboardButton(text=text, **kw)
 
 
 STATUS_EMOJI = {"free": "🟢", "taken": "🔴", "unknown": "⚪️"}
@@ -168,8 +191,8 @@ async def cb_support(cb: CallbackQuery):
 
 async def cb_premium(cb: CallbackQuery):
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=f"⭐ Оформить за {config.PREMIUM_PRICE_STARS} ⭐", callback_data="subscribe")],
-        [InlineKeyboardButton(text="🛟 Вопрос по оплате", url=SUPPORT_URL)],
+        [btn(f"⭐ Оформить за {config.PREMIUM_PRICE_STARS} ⭐", "success", callback_data="subscribe")],
+        [btn("🛟 Вопрос по оплате", url=SUPPORT_URL)],
     ])
     await cb.message.answer(PREMIUM_TEXT, reply_markup=kb)
     await cb.answer()
@@ -252,9 +275,9 @@ async def cb_list(cb: CallbackQuery):
     for w in rows:
         lines.append(f"{STATUS_EMOJI.get(w['status'], '⚪️')} @{w['username']}")
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=f"@{w['username']}", callback_data=f"info:{w['username']}")]
+        [btn(f"@{w['username']}", "primary", callback_data=f"info:{w['username']}")]
         for w in rows
-    ] + [[InlineKeyboardButton(text="➕ Добавить ник", callback_data="add")]])
+    ] + [[btn("➕ Добавить ник", "success", callback_data="add")]])
     await cb.message.answer("\n".join(lines), reply_markup=kb, disable_web_page_preview=True)
     await cb.answer()
 
@@ -298,7 +321,7 @@ async def cb_check(cb: CallbackQuery):
     text = "Свободен" if status == "free" else ("Занят" if status == "taken" else "Не удалось проверить")
     await cb.message.answer(f"{emoji} @{w['username']}: {text}",
                             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                                [InlineKeyboardButton(text="🟢 Забрать", url=f"https://t.me/setusername?domain={w['username']}")],
+                                [btn("🟢 Забрать", "success", url=f"https://t.me/setusername?domain={w['username']}")],
                             ]) if status == "free" else None,
                             disable_web_page_preview=True)
     await cb.answer()
@@ -319,10 +342,10 @@ async def cb_recent(cb: CallbackQuery):
         ts = time.strftime("%d.%m %H:%M", time.localtime(e["freed_at"]))
         lines.append(f"🟢 @{e['username']} — {ts}")
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=f"🟢 Забрать @{e['username']}",
-                              url=f"https://t.me/setusername?domain={e['username']}")]
+        [btn(f"🟢 Забрать @{e['username']}", "success",
+             url=f"https://t.me/setusername?domain={e['username']}")]
         for e in events
-    ] + [[InlineKeyboardButton(text="👁 Следить за своим", callback_data="list")]])
+    ] + [[btn("👁 Следить за своим", "primary", callback_data="list")]])
     await cb.message.answer("\n".join(lines), reply_markup=kb, disable_web_page_preview=True)
     await cb.answer()
 
@@ -333,9 +356,9 @@ async def cb_gen(cb: CallbackQuery):
     await cb.message.answer(
         "🎲 <b>Идеи ников</b>\n\n" + "\n".join(f"• @{n}" for n in names),
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=f"🔎 Проверить @{n}", callback_data=f"chk:{n}")]
+            [btn(f"🔎 Проверить @{n}", "primary", callback_data=f"chk:{n}")]
             for n in names
-        ] + [[InlineKeyboardButton(text="🎲 Ещё варианты", callback_data="gen")]],
+        ] + [[btn("🎲 Ещё варианты", "primary", callback_data="gen")]],
     ))
     await cb.answer()
 
@@ -349,8 +372,8 @@ async def cb_checkgen(cb: CallbackQuery):
         await cb.message.answer(
             f"🟢 <code>@{name}</code> свободен!",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🟢 Забрать сейчас", url=f"https://t.me/setusername?domain={name}")],
-                [InlineKeyboardButton(text="👁 Поставить на слежку", callback_data=f"track:{name}")],
+                [btn("🟢 Забрать сейчас", "success", url=f"https://t.me/setusername?domain={name}")],
+                [btn("👁 Поставить на слежку", "primary", callback_data=f"track:{name}")],
             ]),
             disable_web_page_preview=True)
     elif status == "taken":
@@ -386,8 +409,8 @@ async def cb_invite(cb: CallbackQuery):
         f"Твоя ссылка (ткни, чтобы скопировать):\n<code>{link}</code>\n\n"
         f"👥 Приглашено: {refs} → бонусные слежки: +{bonus}",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🔗 Поделиться ссылкой",
-                                  url=f"https://t.me/share/url?url={link}&text=Лови освобождающиеся ники с Frolik Radar!")],
+            [btn("🔗 Поделиться ссылкой", "primary",
+                 url=f"https://t.me/share/url?url={link}&text=Лови освобождающиеся ники с Frolik Radar!")],
         ]),
         disable_web_page_preview=True)
     await cb.answer()
@@ -397,7 +420,7 @@ async def cmd_support(message: Message):
     await message.answer(
         f"🛟 Поддержка: @{config.SUPPORT_USERNAME}",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="💬 Написать", url=SUPPORT_URL)],
+            [btn("💬 Написать", "primary", url=SUPPORT_URL)],
         ]))
 
 
@@ -442,7 +465,11 @@ def selftest():
     names = bot_gen_names()
     assert len(names) == 3 and all(checker.valid_username(n) for n in names)
     assert config.SUPPORT_USERNAME == "fr0Li"
-    print("selftest OK (Frolik Radar v0.2)")
+    b1 = btn("Проверить", "success", callback_data="c")
+    b2 = InlineKeyboardButton(text="Без стиля", callback_data="c")
+    assert getattr(b1, "style", None) == "success" or not _style_supported()
+    assert getattr(b2, "style", None) in (None, "primary", "success", "danger", "")
+    print("selftest OK (Frolik Radar v0.2.1, colored buttons)")
 
 
 def bot_gen_names():

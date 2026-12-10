@@ -1,2 +1,1 @@
-aiogram>=3.7,<4
-aiohttp>=3.9
+aiogram>=3.31,<4\naiohttp>=3.9\n
