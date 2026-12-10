@@ -13,6 +13,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import (
     CallbackQuery,
+    CopyTextButton,
     FSInputFile,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -100,7 +101,10 @@ def watch_kb(username: str, is_premium: bool) -> InlineKeyboardMarkup:
     rows = []
     if is_premium:
         rows.append([btn("🔄 Проверить сейчас", "primary", callback_data=f"check:{username}")])
-    rows.append([btn(f"🟢 Забрать @{username}", "success", url=f"https://t.me/setusername?domain={username}")])
+    rows.append([
+        btn("🟢 Копировать ник", "success", copy_text=CopyTextButton(text=f"@{username}")),
+        btn("⚡️ Быстрый переход", url=f"https://t.me/setusername?domain={username}"),
+    ])
     rows.append([btn("🗑 Удалить", "danger", callback_data=f"del:{username}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -343,9 +347,12 @@ async def cb_check(cb: CallbackQuery):
         status = await watcher.instant_check(session, db, w)
     emoji = STATUS_EMOJI.get(status, "⚪️")
     text = "Свободен" if status == "free" else ("Занят" if status == "taken" else "Не удалось проверить")
-    await cb.message.answer(f"{emoji} @{w['username']}: {text}",
+    await cb.message.answer(f"{emoji} @{w['username']}: {text}\n\n{CLAIM_HOWTO}",
                             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                                [btn("🟢 Забрать", "success", url=f"https://t.me/setusername?domain={w['username']}")],
+                                [btn("🟢 Копировать ник", "success",
+                                     copy_text=CopyTextButton(text=f"@{w['username']}")),
+                                 btn("⚡️ Быстрый переход",
+                                     url=f"https://t.me/setusername?domain={w['username']}")],
                             ]) if status == "free" else None,
                             disable_web_page_preview=True)
     await cb.answer()
@@ -361,13 +368,13 @@ async def cb_recent(cb: CallbackQuery):
             reply_markup=main_kb())
         await cb.answer()
         return
-    lines = ["<b>🔥 Освободились недавно</b>\n"]
+    lines = ["<b>🔥 Освободились недавно</b>", CLAIM_HOWTO, ""]
     for e in events:
         ts = time.strftime("%d.%m %H:%M", time.localtime(e["freed_at"]))
         lines.append(f"🟢 @{e['username']} — {ts}")
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [btn(f"🟢 Забрать @{e['username']}", "success",
-             url=f"https://t.me/setusername?domain={e['username']}")]
+        [btn(f"🟢 Копировать @{e['username']}", "success",
+             copy_text=CopyTextButton(text=f"@{e['username']}"))]
         for e in events
     ] + [[btn("👁 Следить за своим", "primary", callback_data="list")]])
     await cb.message.answer("\n".join(lines), reply_markup=kb, disable_web_page_preview=True)
@@ -394,9 +401,11 @@ async def cb_checkgen(cb: CallbackQuery):
         status = await checker.check_username(session, name)
     if status == "free":
         await cb.message.answer(
-            f"🟢 <code>@{name}</code> свободен!",
+            f"🟢 <code>@{name}</code> свободен!\n\n{CLAIM_HOWTO}",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [btn("🟢 Забрать сейчас", "success", url=f"https://t.me/setusername?domain={name}")],
+                [btn("🟢 Копировать ник", "success",
+                     copy_text=CopyTextButton(text=f"@{name}")),
+                 btn("⚡️ Быстрый переход", url=f"https://t.me/setusername?domain={name}")],
                 [btn("👁 Поставить на слежку", "primary", callback_data=f"track:{name}")],
             ]),
             disable_web_page_preview=True)
@@ -517,6 +526,9 @@ def selftest():
     assert checker._legacy_classify(taken_stub) == "taken"
     assert checker._legacy_classify("<html>пусто</html>") == "unknown"
     assert "tgme_page_action" in checker.MARKERS
+    from aiogram.types import CopyTextButton as _CTB
+    _b = btn("Коп", "success", copy_text=_CTB(text="@abcd"))
+    assert _b.copy_text is not None and _b.copy_text.text == "@abcd"
     d = database.Database(":memory:")
     d.ensure_user(1)
     assert d.add_watch(1, "foobar") is True
