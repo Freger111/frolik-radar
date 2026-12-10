@@ -6,7 +6,7 @@ ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 
 # --- Бренд ---
 BOT_NAME = "Frolik Radar"
-VERSION = "0.2.8"
+VERSION = "0.3.0"
 ABOUT_TEXT = "🛰 Охотник за никами: следит и мгновенно сообщает, когда ник освобождается. Лови первым!"
 DESCRIPTION_TEXT = (
     "🛰 Frolik Radar — радар за никнеймами Telegram.\n"
@@ -16,12 +16,19 @@ DESCRIPTION_TEXT = (
     "⭐ Premium: 20 слежек и проверка каждую минуту — 100 ⭐ за 30 дней\n"
     "🎁 +2 слежки за каждого друга\n"
     "🔥 Лента «Освободились» и 🎲 генератор ников\n"
+    "⭐ Топ-ники одной кнопкой\n"
+    "📸 Карточка-хвастун после победы\n"
     "🛟 Поддержка: @fr0Li"
 )
 AVATAR_FILE = os.getenv("AVATAR_FILE", "assets/avatar_512.png")
 AUTO_SETUP_PROFILE = os.getenv("SET_PROFILE", "1") == "1"  # ставить профиль при старте
 TAGLINE = "Лови ник, как только он освободится"
 SUPPORT_USERNAME = "fr0Li"   # поддержка
+
+# --- Фичи v0.3 ---
+TOP_NICKS = ["ember", "drift", "atlas", "pulse", "orbit", "vapor", "frost",
+             "crane", "tiger", "raven", "spire", "mango", "falcon", "comet", "zephyr"]
+CARD_DIR = os.getenv("CARD_DIR", "data/cards")
 
 # --- Продукт ---
 FREE_WATCHES = 3          # слежек бесплатно (базово)

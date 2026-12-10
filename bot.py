@@ -26,8 +26,10 @@ from aiogram.enums import ParseMode
 import checker
 import config
 import database
+import sharecard
 import watcher
 
+os.makedirs("data", exist_ok=True)  # для bot.log и БД
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -81,6 +83,9 @@ def main_kb() -> InlineKeyboardMarkup:
         [
             btn("🔥 Освободились", "primary", callback_data="recent"),
             btn("🎲 Генератор", "primary", callback_data="gen"),
+        ],
+        [
+            btn("⭐ Топ-ники", "primary", callback_data="topnicks"),
         ],
         [
             btn("⭐ Premium", "success", callback_data="prem"),
@@ -292,7 +297,12 @@ async def fallback(message: Message, state: FSMContext):
 async def cb_list(cb: CallbackQuery):
     rows = db.list_watches(cb.from_user.id)
     if not rows:
-        await cb.message.answer("Слежек пока нет. Добавь первую!")
+        await cb.message.answer(
+            "Слежек пока нет. Добавь свою — или возьми сочный ник из топа:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [btn("⭐ Топ-ники", "primary", callback_data="topnicks")],
+                [btn("➕ Добавить ник", "success", callback_data="add")],
+            ]))
         await cb.answer()
         return
     lines = ["<b>👁 Радар на прицеле</b>\n"]
@@ -349,6 +359,8 @@ async def cb_check(cb: CallbackQuery):
                                      copy_text=CopyTextButton(text=f"@{w['username']}")),
                                  btn("⚡️ Быстрый переход",
                                      url=f"https://t.me/setusername?domain={w['username']}")],
+                                [btn("📸 Карточка-хвастун", "primary",
+                                     callback_data=f"card:{w['username']}")],
                             ]) if status == "free" else None,
                             disable_web_page_preview=True)
     await cb.answer()
@@ -367,7 +379,8 @@ async def cb_recent(cb: CallbackQuery):
     lines = ["<b>🔥 Освободились недавно</b>", CLAIM_HOWTO, ""]
     for e in events:
         ts = time.strftime("%d.%m %H:%M", time.localtime(e["freed_at"]))
-        lines.append(f"🟢 @{e['username']} — {ts}")
+        ju = "🔥 " if checker.juicy(e["username"]) else "🟢 "
+        lines.append(f"{ju}@{e['username']} — {ts}")
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [btn(f"🟢 Копировать @{e['username']}", "success",
              copy_text=CopyTextButton(text=f"@{e['username']}"))]
@@ -379,15 +392,26 @@ async def cb_recent(cb: CallbackQuery):
 
 # ---------- генератор ----------
 async def cb_gen(cb: CallbackQuery):
+    """Генератор со слот-анимацией: барабан крутится, потом три варианта."""
+    await cb.answer("🎰 Крутим барабан…")
+    msg = await cb.message.answer("🎰 <b>Крутим барабан…</b>")
+    for _ in range(3):
+        tmp = gen_names(1)[0]
+        try:
+            await msg.edit_text(f"🎰 <code>@{tmp}</code>")
+            await asyncio.sleep(0.45)
+        except Exception:
+            break
     names = gen_names(3)
-    await cb.message.answer(
-        "🎲 <b>Идеи ников</b>\n\n" + "\n".join(f"• @{n}" for n in names),
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [btn(f"🔎 Проверить @{n}", "primary", callback_data=f"chk:{n}")]
-            for n in names
-        ] + [[btn("🎲 Ещё варианты", "primary", callback_data="gen")]],
-    ))
-    await cb.answer()
+    final = ("🎲 <b>Идеи ников</b>\n\n" + "\n".join(f"• @{n}" for n in names),
+             InlineKeyboardMarkup(inline_keyboard=[
+                [btn(f"🔎 Проверить @{n}", "primary", callback_data=f"chk:{n}")]
+                for n in names
+             ] + [[btn("🎲 Ещё варианты", "primary", callback_data="gen")]]))
+    try:
+        await msg.edit_text(final[0], reply_markup=final[1])
+    except Exception:
+        await cb.message.answer(final[0], reply_markup=final[1])
 
 
 async def cb_checkgen(cb: CallbackQuery):
@@ -403,6 +427,7 @@ async def cb_checkgen(cb: CallbackQuery):
                      copy_text=CopyTextButton(text=f"@{name}")),
                  btn("⚡️ Быстрый переход", url=f"https://t.me/setusername?domain={name}")],
                 [btn("👁 Поставить на слежку", "primary", callback_data=f"track:{name}")],
+                [btn("📸 Карточка-хвастун", "primary", callback_data=f"card:{name}")],
             ]),
             disable_web_page_preview=True)
     elif status == "taken":
@@ -505,6 +530,90 @@ async def cmd_stats(message: Message):
         f"👁 Слежек: {watches}\n🔥 Освобождений поймано: {freed}")
 
 
+# ---------- v0.3: топ-ники, карточка-хвастун, тишина, grant ----------
+async def cb_topnicks(cb: CallbackQuery):
+    rows = [[btn(f"👁 @{n}", "primary", callback_data=f"track:{n}")]
+            for n in config.TOP_NICKS[:6]]
+    rows.append([btn("🎲 Ещё варианты", "primary", callback_data="gen"),
+                 btn("➕ Свой ник", "success", callback_data="add")])
+    await cb.message.answer(
+        "⭐ <b>Топ-ники</b>\n"
+        "Сочные короткие имена — положи на радар одним тапом:",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        disable_web_page_preview=True)
+    await cb.answer()
+
+
+async def cb_card(cb: CallbackQuery):
+    name = cb.data.split(":", 1)[1]
+    if not checker.valid_username(name):
+        await cb.answer("Странное имя — карточку не сделаю", show_alert=True)
+        return
+    me = await cb.bot.me()
+    try:
+        path = sharecard.make_card(name, me.username or "RadarNameAi")
+        await cb.message.answer_photo(
+            FSInputFile(path),
+            caption=f"🎉 <code>@{name}</code> — теперь твой!\n{CLAIM_HOWTO}",
+            disable_web_page_preview=True)
+    except Exception:
+        log.exception("card failed")
+        await cb.message.answer("📸 Карточку сделать не удалось — попробуй позже.")
+    await cb.answer()
+
+
+async def cmd_card(message: Message):
+    raw = (message.text or "").strip()
+    parts = raw.split(None, 1)
+    if len(parts) < 2:
+        await message.answer("Использование: /card <ник> — сгенерирую карточку-хвастун")
+        return
+    name = parts[1].strip().lstrip("@").lower()
+    if not checker.valid_username(name):
+        await message.answer("Не похоже на username. Формат: /card <ник> (без @)")
+        return
+    me = await message.bot.me()
+    try:
+        path = sharecard.make_card(name, me.username or "RadarNameAi")
+        await message.answer_photo(
+            FSInputFile(path),
+            caption=f"🎉 <code>@{name}</code> — теперь твой!\n{CLAIM_HOWTO}",
+            disable_web_page_preview=True)
+    except Exception:
+        log.exception("card failed")
+        await message.answer("📸 Карточку сделать не удалось — попробуй позже.")
+
+
+async def cmd_mute(message: Message):
+    state = db.toggle_mute(message.from_user.id)
+    if state:
+        await message.answer("🔕 <b>Тишина включена.</b>\nАлерты освобождений приходить не будут.\n/mute — включить обратно.")
+    else:
+        await message.answer("🔔 <b>Алерты снова включены.</b>\nРадор будет докладывать о каждом освобождении.")
+
+
+async def cmd_grant(message: Message):
+    """Ручная выдача Premium: /grant <user_id> [days]. Только админ."""
+    if message.from_user.id != config.ADMIN_ID:
+        return
+    parts = (message.text or "").strip().split()
+    if len(parts) < 2 or not parts[1].isdigit():
+        await message.answer("Использование: /grant <user_id> [days]")
+        return
+    uid = int(parts[1])
+    days = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else config.PREMIUM_DAYS
+    until = db.set_premium(uid, days)
+    dt = time.strftime("%d.%m.%Y", time.localtime(until))
+    await message.answer(f"✅ Premium выдан: user_id <code>{uid}</code>\n⭐ До {dt} ({days} дн)")
+    try:
+        await message.bot.send_message(
+            uid,
+            f"⭐ Тебе выдали Premium на {days} дней!\n"
+            f"До {dt}. Развлекайся с радаром 🛰")
+    except Exception:
+        log.info("grant notify %s failed", uid)
+
+
 # ---------- самотест ----------
 def selftest():
     assert checker.valid_username("abcde") and checker.valid_username("Nick_1")
@@ -550,11 +659,19 @@ def selftest():
     b2 = InlineKeyboardButton(text="Без стиля", callback_data="c")
     assert getattr(b1, "style", None) == "success" or not _style_supported()
     assert getattr(b2, "style", None) in (None, "primary", "success", "danger", "")
-    assert config.VERSION.startswith("0.2.")
+    assert config.VERSION.startswith("0.3.")
     assert len(config.WELCOME) <= 1024, len(config.WELCOME)
     assert CLAIM_HOWTO and "Username" in CLAIM_HOWTO
     assert len(config.ABOUT_TEXT) <= 120, len(config.ABOUT_TEXT)
     assert len(config.DESCRIPTION_TEXT) <= 512, len(config.DESCRIPTION_TEXT)
+    # v0.3 фичи
+    assert checker.juicy("aura") and not checker.juicy("boss123") and not checker.juicy("my_name")
+    assert d.toggle_mute(1) is True and d.get_muted(1) is True
+    assert d.toggle_mute(1) is False and d.get_muted(1) is False
+    assert all(checker.valid_username(n) for n in config.TOP_NICKS)
+    import sharecard, tempfile
+    card_path = sharecard.make_card("testnick", "testbot", out_dir=tempfile.mkdtemp())
+    assert os.path.exists(card_path) and os.path.getsize(card_path) > 10000
     print(f"selftest OK (Frolik Radar v{config.VERSION}, self-calibrating detect)")
 
 
@@ -580,6 +697,11 @@ def main():
     dp.message(Command("cancel"))(cmd_cancel)
     dp.message(Command("stats"))(cmd_stats)
     dp.message(Command("debug"))(cmd_debug)
+    dp.message(Command("grant"))(cmd_grant)
+    dp.message(Command("mute"))(cmd_mute)
+    dp.message(Command("card"))(cmd_card)
+    dp.callback_query(F.data == "topnicks")(cb_topnicks)
+    dp.callback_query(F.data.startswith("card:"))(cb_card)
     dp.message(Command("support"))(cmd_support)
     dp.callback_query(F.data == "how")(cb_how)
     dp.callback_query(F.data == "support")(cb_support)

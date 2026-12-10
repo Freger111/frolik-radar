@@ -34,14 +34,15 @@ class Database:
             );
             """
         )
-        # миграция старых баз: колонка referrer_id
+        # миграция старых баз: колонки referrer_id и muted
         cols = [r["name"] for r in self.conn.execute("PRAGMA table_info(users)")]
-        if "referrer_id" not in cols:
-            try:
-                self.conn.execute("ALTER TABLE users ADD COLUMN referrer_id INTEGER")
-                self.conn.commit()
-            except sqlite3.OperationalError:
-                pass
+        for col, decl in (("referrer_id", "INTEGER"), ("muted", "INTEGER DEFAULT 0")):
+            if col not in cols:
+                try:
+                    self.conn.execute(f"ALTER TABLE users ADD COLUMN {col} {decl}")
+                    self.conn.commit()
+                except sqlite3.OperationalError:
+                    pass
 
     # ---------- users ----------
     def ensure_user(self, user_id: int, username: str | None = None) -> bool:
@@ -91,6 +92,26 @@ class Database:
         )
         self.conn.commit()
         return until
+
+    def toggle_mute(self, user_id: int) -> bool:
+        """Вкл/выкл «тишину» (алерты освобождений не приходят). Возвращает новое состояние."""
+        row = self.conn.execute(
+            "SELECT muted FROM users WHERE user_id=?", (user_id,)
+        ).fetchone()
+        val = 0 if (row and row["muted"]) else 1
+        self.conn.execute(
+            "INSERT INTO users(user_id, muted, joined_at) VALUES(?,?,?) "
+            "ON CONFLICT(user_id) DO UPDATE SET muted=?",
+            (user_id, val, int(time.time()), val),
+        )
+        self.conn.commit()
+        return bool(val)
+
+    def get_muted(self, user_id: int) -> bool:
+        row = self.conn.execute(
+            "SELECT muted FROM users WHERE user_id=?", (user_id,)
+        ).fetchone()
+        return bool(row and row["muted"])
 
     # ---------- watches ----------
     def add_watch(self, user_id: int, username: str) -> bool:

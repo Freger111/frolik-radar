@@ -40,6 +40,11 @@ MARKERS = (
 )
 
 
+def juicy(name: str) -> bool:
+    """«Сочный» ник: короткий, без цифр и подчёркиваний — заслуживает пометки 🔥."""
+    return len(name) <= 6 and not any(ch.isdigit() for ch in name) and "_" not in name
+
+
 def valid_username(name: str) -> bool:
     return bool(USERNAME_RE.match(name))
 
