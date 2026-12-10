@@ -6,7 +6,7 @@ ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 
 # --- Бренд ---
 BOT_NAME = "Frolik Radar"
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 ABOUT_TEXT = "🛰 Охотник за никами: следит и мгновенно сообщает, когда ник освобождается. Лови первым!"
 DESCRIPTION_TEXT = (
     "🛰 Frolik Radar — радар за никнеймами Telegram.\n"

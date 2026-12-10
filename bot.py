@@ -361,6 +361,8 @@ async def cb_check(cb: CallbackQuery):
                                      url=f"https://t.me/setusername?domain={w['username']}")],
                                 [btn("📸 Карточка-хвастун", "primary",
                                      callback_data=f"card:{w['username']}")],
+                                [btn("🧬 Похожие", "primary",
+                                     callback_data=f"sim:{w['username']}")],
                             ]) if status == "free" else None,
                             disable_web_page_preview=True)
     await cb.answer()
@@ -428,10 +430,16 @@ async def cb_checkgen(cb: CallbackQuery):
                  btn("⚡️ Быстрый переход", url=f"https://t.me/setusername?domain={name}")],
                 [btn("👁 Поставить на слежку", "primary", callback_data=f"track:{name}")],
                 [btn("📸 Карточка-хвастун", "primary", callback_data=f"card:{name}")],
+                [btn("🧬 Похожие", "primary", callback_data=f"sim:{name}")],
             ]),
             disable_web_page_preview=True)
     elif status == "taken":
-        await cb.message.answer(f"🔴 @{name} уже занят. Попробуй 🎲 ещё раз.")
+        await cb.message.answer(
+            f"🔴 @{name} уже занят. Похожие — одна кнопка:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [btn("🧬 Похожие ники", "primary", callback_data=f"sim:{name}")],
+                [btn("🎲 Ещё варианты", "primary", callback_data="gen")],
+            ]))
     else:
         await cb.message.answer(f"⚪️ @{name}: не удалось проверить, попробуй позже.")
     await cb.answer()
@@ -614,6 +622,77 @@ async def cmd_grant(message: Message):
         log.info("grant notify %s failed", uid)
 
 
+# ---------- v0.3.1: похожие ники ----------
+def similar_names(base: str) -> list:
+    """Вариации ника: суффиксы, префиксы и склейки."""
+    out = []
+    cands = [
+        f"{base}_off", f"{base}_og", f"{base}_real", f"{base}_hq",
+        f"{base}_vip", f"{base}_own", f"get_{base}", f"my_{base}",
+        f"im_{base}", f"its_{base}", f"just_{base}", f"the_{base}",
+        f"{base}x", f"{base}tv", f"{base}official",
+    ]
+    for c in cands:
+        if checker.valid_username(c) and c not in out:
+            out.append(c)
+    out.sort(key=len)
+    return out[:6]
+
+
+async def run_similar(bot, chat_id: int, name: str):
+    """Проверяет вариации ника и показывает свободные."""
+    cands = similar_names(name)
+    if not cands:
+        await bot.send_message(chat_id, f"🧬 Для @{name} не нашлось похожих вариантов.")
+        return
+    progress = await bot.send_message(chat_id, f"🧬 <b>Похожие на @{name}</b>\n\nПроверяю варианты…")
+    results = []
+    import aiohttp
+    async with aiohttp.ClientSession() as session:
+        for c in cands:
+            status = await checker.check_username(session, c)
+            results.append((c, status))
+            await asyncio.sleep(0.4)
+    free = [c for c, s in results if s == "free"]
+    taken = [c for c, s in results if s != "free"]
+    lines = [f"🧬 <b>Похожие на @{name}</b>", ""]
+    lines += [f"🟢 @{c} — свободен!" for c in free]
+    lines += [f"🔴 @{c} — занят" for c in taken]
+    if not free:
+        lines.append("\nВсе варианты заняты — крути ещё 🔄")
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [btn(f"👁 @{c} на слежку", "success", callback_data=f"track:{c}")]
+        for c in free[:3]
+    ] + [[btn("🔄 Ещё похожие", "primary", callback_data=f"sim:{name}"),
+          btn("🎲 Генератор", "primary", callback_data="gen")]])
+    try:
+        await progress.edit_text("\n".join(lines), reply_markup=kb, disable_web_page_preview=True)
+    except Exception:
+        await bot.send_message(chat_id, "\n".join(lines), reply_markup=kb, disable_web_page_preview=True)
+
+
+async def cb_sim(cb: CallbackQuery):
+    name = cb.data.split(":", 1)[1]
+    if not checker.valid_username(name):
+        await cb.answer("Не похоже на username", show_alert=True)
+        return
+    await cb.answer("🧬 Ищу похожие…")
+    await run_similar(cb.bot, cb.message.chat.id, name)
+
+
+async def cmd_similar(message: Message):
+    parts = (message.text or "").strip().split(None, 1)
+    if len(parts) < 2:
+        await message.answer("Использование: /similar <ник> — найду свободные вариации (без @)")
+        return
+    name = parts[1].strip().lstrip("@").lower()
+    if not checker.valid_username(name):
+        await message.answer("Не похоже на username. Формат: /similar <ник>")
+        return
+    await message.answer("🧬 Смотрю вариации…")
+    await run_similar(message.bot, message.chat.id, name)
+
+
 # ---------- самотест ----------
 def selftest():
     assert checker.valid_username("abcde") and checker.valid_username("Nick_1")
@@ -672,6 +751,9 @@ def selftest():
     import sharecard, tempfile
     card_path = sharecard.make_card("testnick", "testbot", out_dir=tempfile.mkdtemp())
     assert os.path.exists(card_path) and os.path.getsize(card_path) > 10000
+    sim = similar_names("vova")
+    assert sim and len(sim) <= 6 and len(set(sim)) == len(sim)
+    assert all(checker.valid_username(s) for s in sim)
     print(f"selftest OK (Frolik Radar v{config.VERSION}, self-calibrating detect)")
 
 
@@ -702,6 +784,8 @@ def main():
     dp.message(Command("card"))(cmd_card)
     dp.callback_query(F.data == "topnicks")(cb_topnicks)
     dp.callback_query(F.data.startswith("card:"))(cb_card)
+    dp.callback_query(F.data.startswith("sim:"))(cb_sim)
+    dp.message(Command("similar"))(cmd_similar)
     dp.message(Command("support"))(cmd_support)
     dp.callback_query(F.data == "how")(cb_how)
     dp.callback_query(F.data == "support")(cb_support)
