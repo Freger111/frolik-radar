@@ -491,9 +491,16 @@ def selftest():
     assert not checker.valid_username("a b")
     free_stub = '<html><head><meta property="og:title" content="Telegram: Contact @abcd"/></head></html>'
     taken_stub = '<html><a class="tgme_page_action" href="tg://resolve?domain=telegram">SEND MESSAGE</a></html>'
-    assert checker._classify(free_stub) == "free"
-    assert checker._classify(taken_stub) == "taken"
-    assert checker._classify("<html>пусто</html>") == "unknown"
+    ref_stub = '<meta property="og:title" content="Telegram: Contact @REFNAME"/>'
+    free_stub = ref_stub.replace("REFNAME", "abcd")
+    taken_stub = ('<html><a class="tgme_page_action" href="tg://resolve?domain=telegram">SEND</a>'
+                  '<meta property="og:title" content="My Channel"/></html>')
+    assert checker._classify_pair(free_stub, ref_stub, "abcd", "REFNAME") == "free"
+    assert checker._classify_pair(taken_stub, ref_stub, "abcd", "REFNAME") == "taken"
+    assert checker._legacy_classify(free_stub) == "free"
+    assert checker._legacy_classify(taken_stub) == "taken"
+    assert checker._legacy_classify("<html>пусто</html>") == "unknown"
+    assert "tgme_page_action" in checker.MARKERS
     d = database.Database(":memory:")
     d.ensure_user(1)
     assert d.add_watch(1, "foobar") is True
@@ -519,7 +526,7 @@ def selftest():
     b2 = InlineKeyboardButton(text="Без стиля", callback_data="c")
     assert getattr(b1, "style", None) == "success" or not _style_supported()
     assert getattr(b2, "style", None) in (None, "primary", "success", "danger", "")
-    print("selftest OK (Frolik Radar v0.2.4, /debug)")
+    print("selftest OK (Frolik Radar v0.2.5, self-calibrating detect)")
 
 
 def bot_gen_names():
