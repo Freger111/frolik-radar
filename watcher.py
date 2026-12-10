@@ -1,0 +1,52 @@
+import asyncio
+import logging
+
+import aiohttp
+
+import config
+
+log = logging.getLogger("watcher")
+
+NOTIFY_TEXT = (
+    "🛰 <b>Frolik Radar: ник освободился!</b>\n"
+    "<code>@{name}</code> сейчас свободен.\n\n"
+    "Хватай быстро: t.me/setusername?domain={name}\n"
+    "Telegram может отдать ник другому в любую секунду."
+)
+
+
+async def _notify(bot, user_id: int, name: str):
+    try:
+        await bot.send_message(
+            user_id,
+            NOTIFY_TEXT.format(name=name),
+            disable_web_page_preview=True,
+        )
+    except Exception as e:
+        log.warning("notify %s failed: %s", user_id, e)
+
+
+async def watcher_loop(bot, db):
+    import checker
+    while True:
+        try:
+            watches = db.due_watches(config.CHECKS_PER_CYCLE)
+            if watches:
+                async with aiohttp.ClientSession() as session:
+                    for w in watches:
+                        status = await checker.check_username(session, w["username"])
+                        prev = w["status"]
+                        db.set_watch_state(w["id"], status)
+                        if status == "free" and prev == "taken":
+                            await _notify(bot, w["user_id"], w["username"])
+                        await asyncio.sleep(config.POLITE_DELAY)
+        except Exception:
+            log.exception("watcher cycle failed")
+        await asyncio.sleep(config.CYCLE_SECONDS)
+
+
+async def instant_check(session: aiohttp.ClientSession, db, watch) -> str:
+    import checker
+    status = await checker.check_username(session, watch["username"])
+    db.set_watch_state(watch["id"], status)
+    return status
