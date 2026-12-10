@@ -6,7 +6,7 @@
 с диплинком t.me/setusername?domain=ник для мгновенного захвата.
 Монетизация: Telegram Stars (free-лимиты / Premium).
 
-## Возможности (v0.2.2)
+## Возможности (v0.2.3)
 - 👁 Слежки: добавление, статусы 🟢🔴⚪️, удаление
 - 🔥 Лента «Освободились»: ники, за которыми следили пользователи и которые
   стали свободны за последние 48 ч, с кнопками мгновенного захвата
@@ -59,6 +59,22 @@ Restart=always
 [Install]
 WantedBy=multi-user.target
 ```
+
+## Аватар и описание бота
+Вариант 1 — автоматом (Bot API 9.4):
+```bash
+python3 setup_profile.py
+```
+Скрипт ставит имя, краткое описание (about), полное описание и аватарку
+(`assets/avatar_512.png`) методами setMyName / setMyDescription /
+setMyShortDescription / setMyProfilePhoto. Тексты лежат константами в самом
+скрипте — правь их там, если захочешь переформулировать.
+
+Вариант 2 — руками в @BotFather:
+- `/setname` → Frolik Radar
+- `/setabouttext` → текст из константы ABOUT в setup_profile.py
+- `/setdescription` → текст из константы DESCRIPTION
+- `/setuserpic` → assets/avatar_512.png
 
 ## Калибровка детекта (обязательно перед продом)
 Среда, в которой писался каркас, не имела доступа к t.me, поэтому эвристику надо
