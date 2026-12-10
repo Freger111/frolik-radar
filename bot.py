@@ -439,7 +439,9 @@ async def cmd_debug(message: Message):
     if message.from_user.id != config.ADMIN_ID:
         return
     import aiohttp
-    args = (message.get_args() or "").strip().lstrip("@").lower()
+    raw = (message.text or "").strip()
+    parts = raw.split(None, 1)
+    args = parts[1].strip().lstrip("@").lower() if len(parts) > 1 else ""
     if not args:
         await message.answer("Использование: /debug <ник> — покажет, что радар видит на t.me")
         return
