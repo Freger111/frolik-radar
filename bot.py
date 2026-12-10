@@ -434,6 +434,46 @@ async def cmd_support(message: Message):
         ]))
 
 
+async def cmd_debug(message: Message):
+    """Калибровка детекта: только админ. /debug <ник>"""
+    if message.from_user.id != config.ADMIN_ID:
+        return
+    import aiohttp
+    args = (message.get_args() or "").strip().lstrip("@").lower()
+    if not args:
+        await message.answer("Использование: /debug <ник> — покажет, что радар видит на t.me")
+        return
+    if not checker.valid_username(args):
+        await message.answer("Не похоже на username. Формат: /debug <ник> (без @)")
+        return
+    async with aiohttp.ClientSession() as session:
+        info = await checker.debug_info(session, args)
+    if "error" in info:
+        await message.answer(f"🔍 t.me/{args}\nОшибка запроса: {info['error']}")
+        return
+    if info.get("http") != 200:
+        await message.answer(f"🔍 t.me/{args}\nHTTP: {info['http']} → unknown")
+        return
+    verdict_hint = {
+        "free": "🟢 свободен",
+        "taken": "🔴 занят (или резерв Telegram)",
+        "unknown": "⚪️ неопределённо",
+    }.get(info["status"], info["status"])
+    await message.answer(
+        f"🔍 <b>t.me/{args}</b>\n\n"
+        f"Вердикт: {verdict_hint}\n"
+        f"og:title: <code>{info.get('og_title') or '—'}</code>\n"
+        f"tgme_page_action: {'да' if info.get('has_action') else 'нет'}\n"
+        f"tgme_page_extra: {'да' if info.get('has_extra') else 'нет'}\n"
+        f"tgme_page_title: {'да' if info.get('has_page_title') else 'нет'}\n"
+        f"og:description: <code>{info.get('og_description') or '—'}</code>\n"
+        f"Размер страницы: {info.get('html_bytes')} байт\n\n"
+        "Если Telegram сам даёт поставить ник "
+        f"(t.me/setusername?domain={args}), а радар пишет «занято» — пришли мне этот вывод: "
+        "поправим классификацию под реальную разметку.",
+        disable_web_page_preview=True)
+
+
 async def cmd_stats(message: Message):
     if message.from_user.id != config.ADMIN_ID:
         return
@@ -479,7 +519,7 @@ def selftest():
     b2 = InlineKeyboardButton(text="Без стиля", callback_data="c")
     assert getattr(b1, "style", None) == "success" or not _style_supported()
     assert getattr(b2, "style", None) in (None, "primary", "success", "danger", "")
-    print("selftest OK (Frolik Radar v0.2.2)")
+    print("selftest OK (Frolik Radar v0.2.4, /debug)")
 
 
 def bot_gen_names():
@@ -503,6 +543,7 @@ def main():
     dp.message(CommandStart())(cmd_start)
     dp.message(Command("cancel"))(cmd_cancel)
     dp.message(Command("stats"))(cmd_stats)
+    dp.message(Command("debug"))(cmd_debug)
     dp.message(Command("support"))(cmd_support)
     dp.callback_query(F.data == "how")(cb_how)
     dp.callback_query(F.data == "support")(cb_support)

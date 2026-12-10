@@ -42,3 +42,27 @@ async def check_username(session: aiohttp.ClientSession, name: str) -> str:
             return _classify(html)
     except Exception:
         return "unknown"
+
+
+async def debug_info(session: aiohttp.ClientSession, name: str) -> dict:
+    """Диагностика классификации: что именно радар видит на странице t.me."""
+    url = f"https://t.me/{name}"
+    try:
+        async with session.get(url, timeout=aiohttp.ClientTimeout(total=15), headers=_UA) as resp:
+            if resp.status != 200:
+                return {"http": resp.status, "status": "unknown"}
+            html = await resp.text(errors="ignore")
+            m = re.search(r'<meta property="og:title" content="([^"]*)"', html)
+            md = re.search(r'<meta property="og:description" content="([^"]*)"', html)
+            return {
+                "http": resp.status,
+                "status": _classify(html),
+                "og_title": m.group(1) if m else None,
+                "og_description": (md.group(1) or "")[:120] if md else None,
+                "has_action": "tgme_page_action" in html,
+                "has_extra": "tgme_page_extra" in html,
+                "has_page_title": "tgme_page_title" in html,
+                "html_bytes": len(html),
+            }
+    except Exception as e:
+        return {"error": type(e).__name__}
