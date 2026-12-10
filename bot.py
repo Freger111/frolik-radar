@@ -479,7 +479,7 @@ async def cmd_stats(message: Message):
         return
     users, premium, watches, freed = db.stats()
     await message.answer(
-        f"📊 Frolik Radar\n"
+        f"📊 Frolik Radar v{config.VERSION}\n"
         f"👥 Пользователей: {users}\n⭐ Premium: {premium}\n"
         f"👁 Слежек: {watches}\n🔥 Освобождений поймано: {freed}")
 
@@ -526,7 +526,8 @@ def selftest():
     b2 = InlineKeyboardButton(text="Без стиля", callback_data="c")
     assert getattr(b1, "style", None) == "success" or not _style_supported()
     assert getattr(b2, "style", None) in (None, "primary", "success", "danger", "")
-    print("selftest OK (Frolik Radar v0.2.5, self-calibrating detect)")
+    assert config.VERSION == "0.2.6"
+    print(f"selftest OK (Frolik Radar v{config.VERSION}, self-calibrating detect)")
 
 
 def bot_gen_names():
@@ -577,7 +578,7 @@ def main():
         log.info("watcher started")
         if config.ADMIN_ID:
             try:
-                await bot.send_message(config.ADMIN_ID, f"🛰 {config.BOT_NAME} v0.2 запущен ✅")
+                await bot.send_message(config.ADMIN_ID, f"🛰 {config.BOT_NAME} v{config.VERSION} запущен ✅")
             except Exception:
                 pass
 

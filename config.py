@@ -6,6 +6,7 @@ ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 
 # --- Бренд ---
 BOT_NAME = "Frolik Radar"
+VERSION = "0.2.6"
 TAGLINE = "Лови ник, как только он освободится"
 SUPPORT_USERNAME = "fr0Li"   # поддержка
 
