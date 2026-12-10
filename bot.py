@@ -265,6 +265,16 @@ async def cmd_cancel(message: Message, state: FSMContext):
     await message.answer("Ок.")
 
 
+async def cmd_help(message: Message):
+    await message.answer(HELP_TEXT, disable_web_page_preview=True)
+
+
+async def fallback(message: Message, state: FSMContext):
+    """Любое сообщение вне FSM — короткая подсказка, чтобы юзер не завис в воздухе."""
+    await state.clear()
+    await message.answer("🤔 Не понял это — используй меню 👇", reply_markup=main_kb())
+
+
 async def cb_list(cb: CallbackQuery):
     rows = db.list_watches(cb.from_user.id)
     if not rows:
@@ -469,7 +479,7 @@ def selftest():
     b2 = InlineKeyboardButton(text="Без стиля", callback_data="c")
     assert getattr(b1, "style", None) == "success" or not _style_supported()
     assert getattr(b2, "style", None) in (None, "primary", "success", "danger", "")
-    print("selftest OK (Frolik Radar v0.2.1, colored buttons)")
+    print("selftest OK (Frolik Radar v0.2.2)")
 
 
 def bot_gen_names():
@@ -510,7 +520,9 @@ def main():
     dp.callback_query(F.data == "invite")(cb_invite)
     dp.pre_checkout_query()(pre_checkout)
     dp.message(F.successful_payment)(on_paid)
+    dp.message(Command("help"))(cmd_help)
     dp.message(Add.waiting_username)(on_username)
+    dp.message(fallback)
 
     async def on_startup():
         asyncio.create_task(watcher.watcher_loop(bot, db))
